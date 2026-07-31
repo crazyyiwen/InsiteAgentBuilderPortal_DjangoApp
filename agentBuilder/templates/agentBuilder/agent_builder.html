@@ -1,0 +1,569 @@
+{% extends 'main.html' %}
+{% load static %}
+
+{% block title %}{{GLOBAL_LOCALIZATION_KEY.WORKFLOW_BUILDER}}{% endblock %}
+
+{% block extra_head %}
+  <!-- CodeMirror 5 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/lib/codemirror.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/theme/dracula.min.css">
+  <!-- EasyMDE markdown editor -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/easymde/dist/easymde.min.css">
+  <link rel="stylesheet" href="{% static 'agentBuilder/css/workflow_builder.css' %}">
+{% endblock %}
+
+{% block content %}
+<div id="app-wrapper">
+
+  <!-- ═══════════════════ HEADER ═══════════════════ -->
+  <header id="app-header">
+    <img  id="app-logo" src="https://aadcdn.msftauthimages.net/dbd5a2dd-8ne0qm-afavbyzl5myyrbpkvkrkq1wxzearxekwpako/logintenantbranding/0/bannerlogo?ts=638806153689279202" alt="InSite logo">
+    <div id="header-title-block">
+      <div id="header-title-row">
+        <input id="header-agent-name" type="text" placeholder="Untitled" spellcheck="false" autocomplete="off" value="Agent Workflow Builder">
+        <button id="btn-workflow-picker" class="btn btn-icon" title="Switch workflow">
+          <i class="bi-chevron-expand"></i>
+        </button>
+      </div>
+      <div id="header-workflow-id" title="Click to copy" onclick="navigator.clipboard.writeText(this.textContent)"></div>
+    </div>
+
+    <!-- Workflow picker dropdown (positioned by JS) -->
+    <div id="workflow-picker-panel" class="wp-panel" style="display:none">
+      <div class="wp-search-wrap">
+        <i class="bi-search wp-search-icon"></i>
+        <input type="search" id="wp-search" class="wp-search-input" placeholder="Search workflows…" autocomplete="off">
+      </div>
+      <div id="wp-list" class="wp-list"></div>
+      <div class="wp-footer">
+        <button id="btn-wp-new" class="wp-new-btn">
+          <i class="bi-plus-lg me-1"></i>New Workflow
+        </button>
+      </div>
+    </div>
+
+    <div id="header-counts" class="d-flex align-items-center gap-1">
+      <span class="count-badge" id="node-count-badge">0 nodes</span>
+      <span class="count-badge" id="edge-count-badge">0 edges</span>
+      <span id="unsaved-dot" title="Unsaved changes"></span>
+    </div>
+
+    <div id="header-breadcrumb"></div>
+
+    <div id="header-toolbar">
+      <button class="btn btn-icon" id="btn-flow-vars"      title="Flow Variables"><i class="bi-database"></i></button>
+      <button class="btn btn-icon" id="btn-system-params"  title="System Parameters"><i class="bi-gear"></i></button>
+      <button class="btn btn-icon" id="btn-view-json"      title="View JSON"><i class="bi-braces"></i></button>
+      <button class="btn btn-icon" id="btn-rel-map"        title="Relationship Map"><i class="bi-diagram-3"></i></button>
+      <button class="btn btn-icon" id="btn-validate"       title="Validate"><i class="bi-shield-check"></i></button>
+      <button class="btn btn-icon" id="btn-run-mock"       title="Run Mock"><i class="bi-play-circle"></i></button>
+      <button class="btn btn-icon" id="btn-semantic-cfg"   title="Semantic Search Config"><i class="bi-stars"></i></button>
+      <button class="btn btn-icon" id="btn-snapshot"       title="Create Snapshot"><i class="bi-camera"></i></button>
+      <div class="vr" style="opacity:.3;margin:0 4px"></div>
+      <button class="btn btn-sm btn-outline-secondary" id="btn-save" title="Save workflow">
+        <i class="bi-floppy me-1"></i><span class="save-label">Save</span>
+      </button>
+      <button class="btn btn-sm btn-outline-info" id="btn-import" title="Import Package">
+        <i class="bi-upload me-1"></i>Import
+      </button>
+      <button class="btn btn-icon" id="btn-export-agent"   title="Export Agent"><i class="bi-box-arrow-down"></i></button>
+      <button class="btn btn-icon" id="btn-export-package" title="Export Package"><i class="bi-archive"></i></button>
+      <button class="btn btn-icon" id="btn-export-debug"   title="Export Debug Package"><i class="bi-bug"></i></button>
+    </div>
+  </header>
+
+  <!-- Read-only banner (hidden until set) -->
+  <div id="readonly-banner" class="d-none">
+    <i class="bi-lock-fill me-1"></i>
+    This module is published (read-only). Create a draft to enable editing.
+    <button class="btn btn-sm btn-warning ms-2" id="btn-enable-editing" style="font-size:11px;padding:2px 10px">
+      Enable Editing
+    </button>
+  </div>
+
+  <!-- ═══════════════════ BODY ROW ═══════════════════ -->
+  <div id="body-row">
+
+    <!-- ════ LEFT SIDEBAR ════ -->
+    <aside id="left-sidebar">
+
+      <!-- Agent Explorer -->
+      <div class="sidebar-section-header">
+        <i class="bi-robot me-1"></i>Agent Explorer
+      </div>
+      <div id="agent-explorer">
+        <input type="search" id="explorer-search" placeholder="Search agents…">
+        <div id="agent-explorer-list"></div>
+      </div>
+
+      <!-- Node Palette -->
+      <div id="node-palette">
+        <div class="sidebar-section-header d-flex align-items-center justify-content-between pe-2">
+          <span><i class="bi-grid me-1"></i>Node Palette</span>
+        </div>
+        <div class="d-flex border-bottom" style="border-color:var(--border-color)!important" id="palette-tabs">
+          <button class="nav-link active" id="tab-nodes">Nodes</button>
+          <button class="nav-link"        id="tab-tools">Tools</button>
+        </div>
+        <input type="search" id="palette-search" placeholder="Search nodes…" class="form-control">
+        <div id="palette-list"></div>
+      </div>
+
+    </aside>
+
+    <!-- ════ CANVAS ════ -->
+    <div id="canvas-wrap">
+      <div id="canvas-drop-overlay"></div>
+
+      <div id="canvas-transform-root">
+        <!-- SVG edge layer -->
+        <svg id="edge-svg">
+          <defs>
+            <marker id="arrowhead" markerWidth="8" markerHeight="6"
+                    refX="7" refY="3" orient="auto">
+              <polygon points="0 0, 8 3, 0 6" class="edge-arrow"/>
+            </marker>
+          </defs>
+        </svg>
+        <!-- Node layer -->
+        <div id="node-layer"></div>
+      </div>
+
+      <!-- Zoom controls -->
+      <div id="canvas-controls">
+        <button class="btn" id="btn-zoom-in"  title="Zoom in"><i class="bi-plus-lg"></i></button>
+        <span id="zoom-level">100%</span>
+        <button class="btn" id="btn-zoom-out" title="Zoom out"><i class="bi-dash-lg"></i></button>
+        <button class="btn" id="btn-zoom-fit" title="Fit view"><i class="bi-fullscreen"></i></button>
+      </div>
+
+      <!-- Minimap -->
+      <div id="minimap">
+        <canvas id="minimap-canvas"></canvas>
+        <div id="minimap-viewport"></div>
+      </div>
+    </div>
+
+    <!-- ════ RIGHT PROPERTIES PANEL ════ -->
+    <div id="properties-panel">
+      <div id="panel-resize-handle"></div>
+
+      <div id="properties-header">
+        <div id="prop-node-title">
+          <div id="prop-node-icon" style="background:#6b7280">
+            <i class="bi-diagram-3"></i>
+          </div>
+          <div style="flex:1;min-width:0">
+            <div id="prop-node-name">No node selected</div>
+            <div id="prop-node-type">Agent settings</div>
+            <div id="prop-node-id"></div>
+          </div>
+          <button id="btn-collapse-all" title="Collapse / expand all sections">
+            <i class="bi-arrows-collapse me-1"></i>Collapse
+          </button>
+          <button id="btn-close-panel" title="Close panel">
+            <i class="bi-x-lg"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="properties-body"></div>
+    </div>
+
+  </div><!-- /body-row -->
+</div><!-- /app-wrapper -->
+{% endblock %}
+
+{% block modals %}
+
+<!-- Semantic Search Config Drawer -->
+<div id="semantic-cfg-backdrop" class="fv-backdrop"></div>
+<div id="semantic-cfg-drawer" class="fv-drawer" role="dialog" aria-label="Semantic Search Configuration">
+  <div class="fv-drawer-header">
+    <div class="fv-drawer-title">
+      <i class="bi-stars me-2" style="color:var(--accent-2)"></i>Semantic Search
+    </div>
+    <button class="fv-drawer-close" id="btn-ss-close" title="Close"><i class="bi-x-lg"></i></button>
+  </div>
+
+  <!-- Enable/disable toggle row (always visible, outside scroll) -->
+  <div class="ss-enable-row">
+    <div class="ss-enable-text">
+      <div class="ss-enable-label">Enable Semantic Search Index</div>
+      <div class="ss-enable-hint">Index this workflow so it can be matched automatically from user input.</div>
+    </div>
+    <label class="prop-switch ms-3" style="flex-shrink:0;width:40px;height:22px">
+      <input type="checkbox" id="ss-enabled-toggle">
+      <span class="prop-switch-track"></span>
+    </label>
+  </div>
+
+  <div class="fv-drawer-body" id="ss-body">
+
+    <!-- Config fields — shown when enabled -->
+    <div id="ss-config-fields" style="display:none">
+
+      <div class="ss-section-label">CONFIGURATION</div>
+
+      <div class="prop-field">
+        <label class="prop-label">Domain</label>
+        <select class="prop-select" id="ss-domain">
+          <option value="">— Select domain —</option>
+          <option value="energy">Energy</option>
+          <option value="facilities">Facilities</option>
+          <option value="risk">Risk</option>
+        </select>
+        <div class="prop-hint">Primary domain scopes search results to relevant workflows.</div>
+      </div>
+
+      <div class="prop-field">
+        <label class="prop-label">Keywords / Tags</label>
+        <textarea class="prop-textarea" id="ss-keywords" rows="3"
+          placeholder="energy monitoring, risk analysis, facility management…"></textarea>
+        <div class="prop-hint">Comma-separated keywords that describe what this workflow handles.</div>
+      </div>
+
+      <div class="prop-field">
+        <label class="prop-label">Use Cases</label>
+        <textarea class="prop-textarea" id="ss-use-cases" rows="5"
+          placeholder="This workflow handles queries about… Use it when a user asks about…"></textarea>
+        <div class="prop-hint">Describe the queries or tasks this workflow should match. This is the most impactful field for semantic accuracy.</div>
+      </div>
+
+    </div>
+
+    <!-- Disabled placeholder -->
+    <div id="ss-disabled-placeholder" class="ss-disabled-msg">
+      <i class="bi-stars" style="font-size:32px;color:var(--accent-2);opacity:.45"></i>
+      <div class="mt-2" style="font-weight:600;color:var(--text-primary);font-size:13px">Semantic Search is disabled</div>
+      <div class="mt-1" style="font-size:11px;color:var(--text-muted);max-width:260px;line-height:1.65;text-align:center">
+        Enable the toggle above to configure how this workflow is indexed for AI-powered agent matching.
+      </div>
+    </div>
+
+  </div><!-- /fv-drawer-body -->
+
+  <div class="fv-drawer-footer">
+    <div style="font-size:11px;color:var(--text-muted)">Changes apply on next workflow save.</div>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-sm btn-secondary" id="btn-ss-cancel">Cancel</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-ss-apply">
+        <i class="bi-check-lg me-1"></i>Apply
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Flow Variables Drawer -->
+<div id="flow-vars-backdrop" class="fv-backdrop"></div>
+<div id="flow-vars-drawer" class="fv-drawer" role="dialog" aria-label="Flow Variables">
+  <div class="fv-drawer-header">
+    <div class="fv-drawer-title">
+      <i class="bi-database me-2" style="color:var(--accent)"></i>Flow Variables
+    </div>
+    <button class="fv-drawer-close" id="btn-fv-close" title="Close"><i class="bi-x-lg"></i></button>
+  </div>
+  <div class="fv-drawer-desc">
+    Define variables for this workflow. Reference them in any node field as
+    <code style="font-size:11px">{{variableName}}</code>.
+  </div>
+  <div class="fv-drawer-body" id="fv-rows"></div>
+  <div class="fv-drawer-footer">
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-fv-add">
+      <i class="bi-plus-lg me-1"></i>Add Variable
+    </button>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-sm btn-secondary" id="btn-fv-cancel">Cancel</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-fv-save">
+        <i class="bi-floppy me-1"></i>Save
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- System Parameters Drawer -->
+<div id="sp-backdrop" class="fv-backdrop"></div>
+<div id="sp-drawer" class="fv-drawer" role="dialog" aria-label="System Parameters">
+  <div class="fv-drawer-header">
+    <div class="fv-drawer-title">
+      <i class="bi-gear me-2" style="color:var(--accent)"></i>System Parameters
+    </div>
+    <button class="fv-drawer-close" id="btn-sp-close" title="Close"><i class="bi-x-lg"></i></button>
+  </div>
+  <div class="fv-drawer-desc">
+    Define system parameters for this workflow. Reference them in any node field as
+    <code style="font-size:11px">{{system.paramName}}</code>.
+  </div>
+
+  <div class="fv-drawer-body" id="sp-rows"></div>
+
+  <div class="fv-drawer-footer">
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-sp-add">
+      <i class="bi-plus-lg me-1"></i>Add Parameter
+    </button>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-sm btn-secondary" id="btn-sp-cancel">Cancel</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-sp-save">
+        <i class="bi-floppy me-1"></i>Save
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Import Package -->
+<div class="modal fade" id="import-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi-upload me-2"></i>Import Agent Package</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="prop-label">agent.json <span style="color:#f38ba8">*</span></label>
+          <input type="file" class="prop-input" id="import-agent-file" accept=".json">
+          <div class="mt-1" style="font-size:11px;color:var(--text-muted)">The root agent workflow JSON</div>
+        </div>
+        <div class="mb-3">
+          <label class="prop-label">sub_agents.json (optional)</label>
+          <input type="file" class="prop-input" id="import-sub-agents-file" accept=".json">
+          <div class="mt-1" style="font-size:11px;color:var(--text-muted)">Array of child agent workflow JSONs</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btn-do-import">
+          <i class="bi-upload me-1"></i>Import
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Import Warnings -->
+<div class="modal fade" id="import-warnings-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi-exclamation-triangle me-2" style="color:#f9e2af"></i>Import Warnings</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="import-warnings-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Dismiss</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Relationship Map -->
+<div class="modal fade" id="rel-map-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi-diagram-3 me-2"></i>Relationship Map</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-0" id="rel-map-body" style="max-height:70vh;overflow-y:auto"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- JSON Viewer Drawer -->
+<div id="json-view-backdrop" class="jv-backdrop"></div>
+<div id="json-view-drawer" class="jv-drawer" role="dialog" aria-label="JSON Viewer">
+  <div class="jv-drawer-header">
+    <div class="jv-drawer-title">
+      <i class="bi-braces me-2" style="color:var(--accent)"></i>JSON Viewer
+    </div>
+    <div class="jv-header-actions">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-jv-edit" title="Edit JSON">
+        <i class="bi-pencil me-1"></i>Edit
+      </button>
+      <button type="button" class="btn btn-sm btn-success d-none" id="btn-jv-save">
+        <i class="bi-check-lg me-1"></i>Save
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="btn-jv-cancel-edit">
+        <i class="bi-x me-1"></i>Cancel
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-copy-json">
+        <i class="bi-clipboard me-1"></i>Copy
+      </button>
+      <button class="jv-drawer-close" id="btn-jv-close" title="Close"><i class="bi-x-lg"></i></button>
+    </div>
+  </div>
+  <div class="jv-tabs" id="json-nav-tabs">
+    <button class="jv-tab active" data-json-tab="agent">Current Agent</button>
+    <button class="jv-tab" data-json-tab="nodes">Nodes</button>
+    <button class="jv-tab" data-json-tab="edges">Edges</button>
+    <button class="jv-tab" data-json-tab="relmap">Rel Map</button>
+  </div>
+  <div class="jv-drawer-body">
+    <pre id="json-viewer-pre"></pre>
+    <textarea id="json-viewer-edit" class="jv-edit-textarea d-none" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+    <div id="jv-edit-error" class="jv-edit-error d-none"></div>
+  </div>
+</div>
+
+<!-- Validation -->
+<div class="modal fade" id="validation-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi-shield-check me-2"></i>Validation Results</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="validation-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Mock Run -->
+<div class="modal fade" id="mock-run-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi-play-circle me-2"></i>Mock Run Results</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="mock-run-body" style="max-height:65vh;overflow-y:auto"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Tool Select Modal -->
+<div class="modal fade" id="tool-select-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi-grid me-2"></i>Select Tools</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div id="tool-modal-tabs"></div>
+        <input type="search" id="tool-modal-search" class="prop-input mb-2" placeholder="Search tools…">
+        <div id="tool-modal-grid"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="tool-modal-confirm">
+          <i class="bi-check2 me-1"></i>Add Selected
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MCP Tool Configuration Modal -->
+<div id="mcp-modal-overlay" class="mcp-overlay">
+  <div class="mcp-modal">
+    <div class="mcp-modal-hdr">
+      <span><i class="bi-gear me-2"></i>Configure MCP Tools</span>
+      <button type="button" id="mcp-modal-close" class="mcp-close-btn" title="Close">
+        <i class="bi-x-lg"></i>
+      </button>
+    </div>
+    <div class="mcp-modal-body">
+
+      <div class="mcp-section">
+        <div class="mcp-section-title">MCP Server Configuration</div>
+        <div class="mcp-section-body" id="mcp-server-cfg"></div>
+      </div>
+
+      <div class="mcp-section">
+        <div class="mcp-section-title">Configured Tools</div>
+        <div class="mcp-section-body" id="mcp-configured-tools"></div>
+      </div>
+
+    </div>
+    <div class="mcp-modal-ftr">
+      <button type="button" id="mcp-modal-cancel" class="btn btn-secondary">Cancel</button>
+      <button type="button" id="mcp-modal-save" class="btn btn-primary">
+        <i class="bi-floppy me-1"></i>Save MCP Configuration
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Human Input Modal (used by runtime mock) -->
+<div class="modal fade" id="human-input-modal" tabindex="-1" data-bs-backdrop="static">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi-person-raised-hand me-2"></i>Human Input Required</h5>
+      </div>
+      <div class="modal-body">
+        <div id="human-input-prompt" class="mb-3"></div>
+        <input type="text" id="human-input-value" class="prop-input" placeholder="Enter your response…">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="human-input-submit">
+          <i class="bi-send me-1"></i>Submit
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Snapshot -->
+<div class="modal fade" id="snapshot-modal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi-camera me-2"></i>Create Snapshot</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="prop-label">Comment (optional)</label>
+          <textarea id="snapshot-comment" class="prop-textarea" rows="3" placeholder="Describe this checkpoint…"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btn-do-snapshot">
+          <i class="bi-camera me-1"></i>Create Snapshot
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<!-- Inject URL prefix so workflow_api.js can build correct paths -->
+<script>window.WORKFLOW_API_BASE = '{% url "index" %}'.replace(/\/$/, '');</script>
+
+<!-- App modules (order matters: dependencies before consumers) -->
+<script src="{% static 'agentBuilder/js/workflow_api.js' %}"></script>
+<script src="{% static 'agentBuilder/js/workflow_store.js' %}"></script>
+<script src="{% static 'agentBuilder/js/node_registry_client.js' %}"></script>
+<script src="{% static 'agentBuilder/js/agent_relationships.js' %}"></script>
+<script src="{% static 'agentBuilder/js/variable_picker.js' %}"></script>
+<script src="{% static 'agentBuilder/js/flow_variables.js' %}"></script>
+<script src="{% static 'agentBuilder/js/system_params.js' %}"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/lib/codemirror.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/mode/javascript/javascript.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/mode/python/python.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/mode/sql/sql.min.js"></script>
+<!-- EasyMDE markdown editor -->
+<script src="https://cdn.jsdelivr.net/npm/easymde/dist/easymde.min.js"></script>
+<script src="{% static 'agentBuilder/js/dynamic_fields.js' %}"></script>
+<script src="{% static 'agentBuilder/js/canvas.js' %}"></script>
+<script src="{% static 'agentBuilder/js/properties_panel.js' %}"></script>
+<script src="{% static 'agentBuilder/js/validation.js' %}"></script>
+<script src="{% static 'agentBuilder/js/runtime_mock.js' %}"></script>
+<script src="{% static 'agentBuilder/js/tool_modal.js' %}"></script>
+<script src="{% static 'agentBuilder/js/mcp_modal.js' %}"></script>
+<script src="{% static 'agentBuilder/js/main.js' %}"></script>
+{% endblock %}
